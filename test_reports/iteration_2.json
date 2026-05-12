@@ -1,0 +1,59 @@
+{
+  "summary": "Tested new guardian-approval and lunch/faculty flows. Backend: 11/11 new-feature pytest tests pass end-to-end (faculty login role, booking pending_guardian → public /approve token → confirmed/denied, invalid token 404, lunch mentors list, faculty-only admin endpoint/approve, full lifecycle pending_faculty→approved→checked_out→checked_in, G10 mentor rejected, faculty cannot self-request). Frontend: found & fixed TWO blocking bundler crashes that prevented ANY page from rendering, then verified faculty redirects to /dashboard and /approve/[token] is public.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "seed demo data", "issue": "Server seeds demo@lincoln.edu with verified=false and empty emergency_contacts in code, but the live DB already has demo verified with Robin Lee contact (pre-seeded by E1). Tests rely on live DB state; a fresh DB would fail booking tests until demo is manually verified + given an EC."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "app/(faculty)/dashboard.tsx", "issue": "FIXED: imports used '../src/...' but file is nested 2 levels so metro could not resolve 'Unable to resolve module ../src/api/client'. Changed all 4 imports to '../../src/...'. Before fix, entire web app was a red error page.", "testID": "n/a", "priority": "CRITICAL-FIXED"},
+      {"component": "app/(tabs)/my-rides.tsx", "issue": "FIXED: Used Platform.select(...) in StyleSheet (line 359) without importing Platform. 'Platform is not defined' crashed every screen. Added Platform to react-native import.", "testID": "n/a", "priority": "CRITICAL-FIXED"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "my-rides / ride-detail", "issues": ["Map preview still broken on web (react-native-webview has no web export) — carry-over from iteration 1."]}
+    ],
+    "react_native_issues": [
+      {"component": "app/_layout.tsx", "issue": "Still declares (auth)/login and (auth)/signup Stack.Screen entries — warnings persist from iteration 1."},
+      {"component": "expo-clipboard", "issue": "Warning: expo-clipboard@55.0.13 expected ~8.0.8 for current Expo — not blocking but worth aligning."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_new_features.py",
+    "/app/backend/tests/test_rideshare_api.py",
+    "/app/backend/tests/conftest.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Re-sync /app/backend/server.py seed_demo_data to actually match what the live DB looks like: demo@lincoln.edu should be seeded verified=True with emergency_contacts=[{name:'Robin Lee', phone:..., relationship:'Mom'}] AND seed a faculty@lincoln.edu user (currently NOT in seed code but present in DB). A fresh DB will break booking-and-approval flow until this is corrected.",
+    "Update legacy tests in /app/backend/tests/test_rideshare_api.py which have stale expectations: (a) test_login_demo asserts verified==False; (b) test_book_and_payment_flow asserts status=='confirmed' — now returns 'pending_guardian'; (c) test_student_id_auto_verifies relies on PUT /profile flipping verified — verification now requires /profile/verify-id. These 3 failures are NOT regressions but need refactoring.",
+    "Fix remaining MapWebView web support (carry-over from iteration 1).",
+    "Remove dead Stack.Screen names in app/_layout.tsx for (auth)/login and (auth)/signup.",
+    "Consider aligning expo-clipboard to ~8.0.8."
+  ],
+  "critical_code_review_comments": [
+    "Booking flow: guardian_approval_token is a uuid4 hex (128 bits of entropy) — fine for a shareable link; consider 24h expiry before production.",
+    "Public /approve endpoints correctly do not require auth and only leak safe booking summary — good.",
+    "Faculty role gate on /lunch/sessions/admin + /approve + /deny is solid (403 for students verified).",
+    "Lunch state machine (pending_faculty → approved → checked_out → checked_in) is strictly validated on every transition — good.",
+    "serialize_booking / serialize_lunch properly exclude ObjectId and convert datetimes.",
+    "One minor: serialize_booking returns guardian_approval_token to the passenger's own /bookings/my — that is intentional so the app can build the shareable link, confirmed fine.",
+    "server.py is now ~1100 lines; still single-file. Recommend splitting into auth/rides/bookings/lunch routers for maintainability."
+  ],
+  "updated_files": [
+    "/app/frontend/app/(faculty)/dashboard.tsx (fixed import paths ../src → ../../src)",
+    "/app/frontend/app/(tabs)/my-rides.tsx (added Platform import)",
+    "/app/backend/tests/test_new_features.py (created)"
+  ],
+  "success_rate": {
+    "backend": "11/11 new-feature tests pass (100%). Legacy suite 17/21 pass (4 stale expectations, not regressions).",
+    "frontend": "After fixes: login screen, faculty redirect to /dashboard, and public /approve/[token] route all verified working. Full student tab/my-rides visual flow not exhaustively clicked but UI renders without red screen."
+  },
+  "seed_data_creation": "None. Tests use existing 5 seeded demo accounts + create TEST_-prefixed throwaway users as needed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Two critical frontend crashes were fixed during this run (dashboard.tsx wrong relative path, my-rides.tsx missing Platform import). Re-verify the rest of the student flow: Rides tab book → pending_guardian badge on My Rides → copy/share approval link → open link in incognito → approve → badge flips to confirmed. Also verify lunch tab flow (mentor picker, create session, checkout, checkin) on mobile viewport. Backend is fully green for all new endpoints via test_new_features.py.",
+  "rca_of_issue": "Cause of frontend white-screen: (1) dashboard.tsx imports used one ../ too few (file is at app/(faculty)/dashboard.tsx, src is sibling of app/ so needs ../../src). Metro blew up resolving '../src/api/client'. (2) my-rides.tsx StyleSheet uses Platform.select but Platform was never imported from react-native. Because StyleSheet.create is evaluated at module load, this crashed the bundle everywhere the module was pulled in, including the root route, which is why even the login page rendered the red screen. Fix: corrected relative paths and added Platform to the react-native import list. Services restarted; verified login, faculty dashboard, and public /approve route all load now."
+}
